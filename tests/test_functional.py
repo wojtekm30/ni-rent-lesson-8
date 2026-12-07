@@ -1,3 +1,4 @@
+import pytest
 from src.models import Bill, Parameters, TenantBlacklistEntry, TenantSettlement, ApartmentSettlement, Transfer
 from src.manager import Manager
 
@@ -13,6 +14,7 @@ def test_settlement_due_between_tanants_and_apartment():
     total_due = sum([tenant_settlement.total_due_pln for tenant_settlement in tenants_settlements])
     assert total_due == settlement.total_due_pln
 
+
 def test_debtors_calculation():
     manager = Manager(Parameters())
 
@@ -27,16 +29,17 @@ def test_tax_calculation():
     manager = Manager(Parameters())
     
     tax = manager.calculate_tax(2025, 1, 0.085)
-    assert tax == 638 # 0.085 * 7500.0
+    assert tax == 638  # 0.085 * 7500.0
 
     tax = manager.calculate_tax(2025, 2, 0.085)
     assert tax == 0
+
 
 def test_deposits_calculation():
     manager = Manager(Parameters())
     
     deposit_balance = manager.check_deposits()
-    assert deposit_balance == -8700.0 # no deposit in transfers
+    assert deposit_balance == -8700.0  # no deposit in transfers
 
     manager.transfers.append(Transfer(
         tenant='tenant-1',
@@ -48,13 +51,14 @@ def test_deposits_calculation():
     ))
 
     deposit_balance = manager.check_deposits()
-    assert deposit_balance == -7700.0 # 1000.0 deposit in transfers
+    assert deposit_balance == -7700.0  # 1000.0 deposit in transfers
+
 
 def test_annual_balance_calculation():
     manager = Manager(Parameters())
     
     annual_balance = manager.get_annual_balance(2025)
-    assert annual_balance == 6490.0 # 7500.0 in transfers minus 910.0 in bills
+    assert annual_balance == 6490.0  # 7500.0 in transfers minus 910.0 in bills
 
     manager.bills.append(Bill(
         apartment='apart-polanka',
@@ -75,36 +79,39 @@ def test_annual_balance_calculation():
     ))
 
     annual_balance = manager.get_annual_balance(2025)
-    assert annual_balance == 1490.0 # 7500.0 in transfers minus 910.0 in bills minus new bills 500.0 and 4500.0
+    assert annual_balance == 1490.0
+
 
 def test_apartment_has_any_bills():
     manager = Manager(Parameters())
     
     has_bills = manager.has_any_bills('apart-polanka', 2025, 1)
-    assert has_bills == True
+    assert has_bills is True
 
     has_bills = manager.has_any_bills('apart-polanka', 2025, 3)
-    assert has_bills == False
+    assert has_bills is False
+
 
 def test_min_max_transfer_amount():
     manager = Manager(Parameters())
 
     success = manager.check_transfers_amount_range()
-    assert success == True
+    assert success is True
 
     manager.transfers[-1].amount_pln = 10000
     success = manager.check_transfers_amount_range()
-    assert success == False
+    assert success is False
 
     manager.transfers[-1].amount_pln = -3000
     success = manager.check_transfers_amount_range()
-    assert success == False
+    assert success is False
+
 
 def test_tenant_blacklist_check():
     manager = Manager(Parameters())
 
     is_blacklisted = manager.check_tenant_blacklist('Jan Pawlak')
-    assert is_blacklisted == False
+    assert is_blacklisted is False
 
     manager.tenants_blacklist.append(TenantBlacklistEntry(
         tenant='Jan Pawlak',
@@ -112,13 +119,14 @@ def test_tenant_blacklist_check():
     ))
 
     is_blacklisted = manager.check_tenant_blacklist('Jan Pawlak')
-    assert is_blacklisted == True
+    assert is_blacklisted is True
+
 
 def test_transfer_valid_with_tenant_agreement():
     manager = Manager(Parameters())
 
     is_valid = manager.check_transfers_tenant()
-    assert is_valid == True
+    assert is_valid is True
 
     manager.transfers.append(Transfer(
         tenant='non-existing-tenant',
@@ -130,7 +138,7 @@ def test_transfer_valid_with_tenant_agreement():
     ))
 
     is_valid = manager.check_transfers_tenant()
-    assert is_valid == False
+    assert is_valid is False
 
     manager.transfers.pop()
     manager.transfers.append(Transfer(
@@ -143,5 +151,55 @@ def test_transfer_valid_with_tenant_agreement():
     ))
 
     is_valid = manager.check_transfers_tenant()
-    assert is_valid == False
+    assert is_valid is False
 
+
+def test_apartment_events_report():
+    manager = Manager(Parameters())
+    manager.load_additional_data()
+
+    unsolved_events = manager.generate_apartment_events_report('apart-polanka', only_unsolved=True)
+    all_events = manager.generate_apartment_events_report('apart-polanka', only_unsolved=False)
+
+    assert len(all_events) >= len(unsolved_events)
+    assert all(not event.solved for event in unsolved_events)
+
+    with pytest.raises(ValueError):
+        manager.generate_apartment_events_report('non-existing-apartment')
+
+
+def test_manager_validation_errors_and_edge_cases():
+    manager = Manager(Parameters())
+
+    assert manager.get_settlement('non-existing-apartment', 2025, 1) is None
+
+    with pytest.raises(ValueError):
+        manager.get_settlement('apart-polanka', 2025, 13)
+
+    with pytest.raises(ValueError):
+        manager.get_debtors('apart-polanka', 2025, 0)
+
+    with pytest.raises(ValueError):
+        manager.has_any_bills('apart-polanka', 2025, 13)
+
+    with pytest.raises(ValueError):
+        manager.has_any_bills('non-existing-apartment', 2025, 1)
+
+    invalid_settlement = ApartmentSettlement(
+        key='invalid-2025-1',
+        apartment='non-existing-apartment',
+        month=1,
+        year=2025,
+        total_due_pln=500.0
+    )
+    assert manager.create_tenants_settlements(invalid_settlement) is None
+
+    invalid_month_settlement = ApartmentSettlement(
+        key='apart-polanka-2025-13',
+        apartment='apart-polanka',
+        month=13,
+        year=2025,
+        total_due_pln=500.0
+    )
+    with pytest.raises(ValueError):
+        manager.create_tenants_settlements(invalid_month_settlement)
